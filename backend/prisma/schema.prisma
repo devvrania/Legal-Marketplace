@@ -1,0 +1,152 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider          = "postgresql"
+  url               = env("DATABASE_URL")
+  directUrl         = env("DIRECT_DATABASE_URL")
+  shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
+}
+
+enum UserRole {
+  CLIENT
+  LAWYER
+}
+
+enum CaseStatus {
+  OPEN
+  ENGAGED
+  CLOSED
+  CANCELLED
+}
+
+enum QuoteStatus {
+  PROPOSED
+  ACCEPTED
+  REJECTED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+model User {
+  id              String     @id @default(cuid())
+  email           String     @unique
+  passwordHash    String
+  firstName       String?
+  lastName        String?
+  role            UserRole
+  jurisdiction    String?
+  registrationId  String?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+  cases           Case[]     @relation("ClientCases")
+  lawyerQuotes    Quote[]    @relation("LawyerQuotes")
+  refreshTokens   RefreshToken[]
+  auditLogs       AuditLog[]
+
+  @@index([role])
+}
+
+model Case {
+  id              String      @id @default(cuid())
+  title           String
+  category        String
+  description     String
+  status          CaseStatus  @default(OPEN)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  clientId        String
+  client          User        @relation("ClientCases", fields: [clientId], references: [id])
+  engagedQuoteId  String? @unique
+  engagedQuote    Quote?      @relation("EngagedQuote", fields: [engagedQuoteId], references: [id])
+  files           CaseFile[]
+  quotes          Quote[]
+  payments        Payment[]
+
+  @@index([status])
+  @@index([category])
+  @@index([createdAt])
+}
+
+model CaseFile {
+  id            String   @id @default(cuid())
+  caseId        String
+  case          Case     @relation(fields: [caseId], references: [id])
+  storageKey    String
+  originalName  String
+  mimeType      String
+  sizeBytes     Int
+  checksum      String
+  createdAt     DateTime @default(now())
+
+  @@unique([storageKey])
+  @@index([caseId])
+}
+
+model Quote {
+  id            String      @id @default(cuid())
+  caseId        String
+  case          Case        @relation(fields: [caseId], references: [id])
+  lawyerId      String
+  lawyer        User        @relation("LawyerQuotes", fields: [lawyerId], references: [id])
+  status        QuoteStatus @default(PROPOSED)
+  amountCents   Int
+  currency      String      @default("usd")
+  expectedDays  Int
+  note          String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  payments      Payment[]
+  engagedCase   Case?    @relation("EngagedQuote")
+  @@index([lawyerId])
+  @@unique([caseId, lawyerId])
+}
+
+model Payment {
+  id              String   @id @default(cuid())
+  stripeSessionId String   @unique
+  stripePaymentId String?  @unique
+  amountCents     Int
+  currency        String   @default("usd")
+  status          PaymentStatus @default(PENDING)
+  caseId          String
+  case            Case     @relation(fields: [caseId], references: [id])
+  quoteId         String
+  quote           Quote    @relation(fields: [quoteId], references: [id])
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model RefreshToken {
+  id             String   @id @default(cuid())
+  token          String   @unique
+  userId         String
+  user           User     @relation(fields: [userId], references: [id])
+  expiresAt      DateTime
+  createdAt      DateTime @default(now())
+  revokedAt      DateTime?
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id])
+  action     String
+  entity     String
+  entityId   String?
+  metadata   Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([userId])
+}
+
